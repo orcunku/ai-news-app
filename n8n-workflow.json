@@ -1,0 +1,299 @@
+{
+  "name": "News Robot Final",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "manual-trigger",
+      "name": "When clicking Test",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        180,
+        460
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://techcrunch.com/feed/",
+        "options": {}
+      },
+      "id": "rss-techcrunch",
+      "name": "TechCrunch",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.1,
+      "position": [
+        380,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://www.theverge.com/rss/index.xml",
+        "options": {}
+      },
+      "id": "rss-verge",
+      "name": "The Verge",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.1,
+      "position": [
+        380,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://feeds.arstechnica.com/arstechnica/index",
+        "options": {}
+      },
+      "id": "rss-ars",
+      "name": "Ars Technica",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.1,
+      "position": [
+        380,
+        540
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://venturebeat.com/category/ai/feed/",
+        "options": {}
+      },
+      "id": "rss-vb",
+      "name": "VentureBeat AI",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.1,
+      "position": [
+        380,
+        680
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const TEST_LIMIT = 6;\nconst all = $input.all();\nconst cutoff = Date.now() - 24 * 60 * 60 * 1000;\nconst seen = new Set();\nconst out = [];\nfor (const item of all) {\n  const j = item.json;\n  const link = (j.link || j.guid || '').toString();\n  if (!link || seen.has(link)) continue;\n  const dateStr = j.isoDate || j.pubDate || j.date || null;\n  const t = dateStr ? new Date(dateStr).getTime() : Date.now();\n  if (isNaN(t) || t < cutoff) continue;\n  seen.add(link);\n  let source = 'Tech News';\n  if (link.includes('techcrunch')) source = 'TechCrunch';\n  else if (link.includes('theverge')) source = 'The Verge';\n  else if (link.includes('arstechnica')) source = 'Ars Technica';\n  else if (link.includes('venturebeat')) source = 'VentureBeat';\n  const snippet = (j.contentSnippet || j.content || j.summary || j.title || '').toString().replace(/<[^>]*>/g, '').slice(0, 1200);\n  const title = (j.title || 'Untitled').toString();\n  const prompt = 'You are a tech news editor. Read the article and reply with ONLY a JSON object, no markdown or backticks, exactly like {\"heading\":\"punchy ~8 word headline\",\"summary\":\"2-3 sentence plain-English summary of what happened and why it matters\"}.\\n\\nTITLE: ' + title + '\\n\\nCONTENT: ' + snippet;\n  const geminiBody = { contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.4, responseMimeType: 'application/json' } };\n  out.push({ json: { title, link, source, snippet, published_at: new Date(t).toISOString(), geminiBody: JSON.stringify(geminiBody) } });\n}\nout.sort((a, b) => new Date(b.json.published_at) - new Date(a.json.published_at));\nreturn out.slice(0, TEST_LIMIT);"
+      },
+      "id": "prepare",
+      "name": "Filter & Clean",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        640,
+        460
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-goog-api-key",
+              "value": "PASTE_GEMINI_KEY"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.geminiBody }}",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 5000
+            }
+          },
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "gemini",
+      "name": "Summarize (Gemini)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        460
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Merge Gemini output with original; GUARD every field so the save can never get empties.\nconst ai = $json;\nconst orig = $('Filter & Clean').item.json;\n\nlet heading = (orig.title || 'Untitled').toString();\nlet summary = (orig.snippet || '').toString().slice(0, 500);\n\ntry {\n  const text = ai.candidates[0].content.parts[0].text;\n  const parsed = JSON.parse(text);\n  if (parsed.heading && parsed.heading.trim()) heading = parsed.heading.trim();\n  if (parsed.summary && parsed.summary.trim()) summary = parsed.summary.trim();\n} catch (e) { /* keep fallbacks */ }\n\n// Final safety: never allow blank required fields\nif (!heading) heading = 'Untitled';\nif (!summary) summary = heading;\nconst url = (orig.link || ('https://example.com/' + Date.now() + Math.random())).toString();\nconst published_at = orig.published_at || new Date().toISOString();\nconst source = orig.source || 'Tech News';\n\nreturn { json: { title: heading.slice(0,300), summary: summary.slice(0,2000), full_content: summary.slice(0,2000), source, url, published_at } };"
+      },
+      "id": "merge",
+      "name": "Combine Results",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        460
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "PASTE_SUPABASE_URL/rest/v1/articles",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "PASTE_SUPABASE_SECRET_KEY"
+            },
+            {
+              "name": "Authorization",
+              "value": "Bearer PASTE_SUPABASE_SECRET_KEY"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Prefer",
+              "value": "resolution=ignore-duplicates"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ title: $json.title, summary: $json.summary, full_content: $json.full_content, source: $json.source, url: $json.url, published_at: $json.published_at }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "supabase",
+      "name": "Save to Supabase",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1360,
+        460
+      ],
+      "alwaysOutputData": true
+    }
+  ],
+  "connections": {
+    "When clicking Test": {
+      "main": [
+        [
+          {
+            "node": "TechCrunch",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "The Verge",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Ars Technica",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "VentureBeat AI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "TechCrunch": {
+      "main": [
+        [
+          {
+            "node": "Filter & Clean",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "The Verge": {
+      "main": [
+        [
+          {
+            "node": "Filter & Clean",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ars Technica": {
+      "main": [
+        [
+          {
+            "node": "Filter & Clean",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "VentureBeat AI": {
+      "main": [
+        [
+          {
+            "node": "Filter & Clean",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter & Clean": {
+      "main": [
+        [
+          {
+            "node": "Summarize (Gemini)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Summarize (Gemini)": {
+      "main": [
+        [
+          {
+            "node": "Combine Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Combine Results": {
+      "main": [
+        [
+          {
+            "node": "Save to Supabase",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Wire — Daily AI &amp; Tech Briefing</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --ink:#16140f;
+  --paper:#f5f1e8;
+  --paper-2:#eee8da;
+  --signal:#e8442a;
+  --muted:#7a7464;
+  --line:#d8d0bd;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{
+  background:var(--paper);
+  color:var(--ink);
+  font-family:'Newsreader',Georgia,serif;
+  line-height:1.5;
+  -webkit-font-smoothing:antialiased;
+}
+.masthead{
+  border-bottom:3px solid var(--ink);
+  padding:28px 24px 18px;
+  max-width:820px;margin:0 auto;
+}
+.kicker{
+  font-family:'Space Mono',monospace;
+  font-size:11px;letter-spacing:.22em;text-transform:uppercase;
+  color:var(--signal);display:flex;justify-content:space-between;align-items:center;
+}
+.kicker .pulse{display:flex;align-items:center;gap:6px}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--signal);animation:blink 2s infinite}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.25}}
+h1.title{
+  font-size:clamp(40px,9vw,76px);
+  font-weight:600;line-height:.95;letter-spacing:-.02em;
+  margin:10px 0 6px;
+}
+.subtitle{font-family:'Space Mono',monospace;font-size:12px;color:var(--muted);letter-spacing:.04em}
+main{max-width:820px;margin:0 auto;padding:8px 24px 80px}
+.feed{list-style:none}
+.story{
+  border-bottom:1px solid var(--line);
+  padding:22px 0;
+  cursor:pointer;
+  display:grid;grid-template-columns:42px 1fr;gap:18px;
+  transition:background .15s;
+}
+.story:hover{background:var(--paper-2)}
+.num{
+  font-family:'Space Mono',monospace;font-size:13px;color:var(--signal);
+  padding-top:7px;font-weight:700;
+}
+.story-main{min-width:0}
+.story-meta{
+  font-family:'Space Mono',monospace;font-size:10.5px;letter-spacing:.12em;
+  text-transform:uppercase;color:var(--muted);margin-bottom:6px;
+  display:flex;gap:12px;align-items:center;
+}
+.story-meta .src{color:var(--ink);font-weight:700}
+.heading{
+  font-size:clamp(21px,3.4vw,27px);font-weight:500;line-height:1.18;
+  letter-spacing:-.01em;display:flex;justify-content:space-between;gap:14px;align-items:start;
+}
+.chev{
+  font-family:'Space Mono',monospace;color:var(--signal);font-size:22px;
+  transition:transform .25s ease;line-height:1;flex-shrink:0;
+}
+.story.open .chev{transform:rotate(45deg)}
+.body{
+  max-height:0;overflow:hidden;opacity:0;
+  transition:max-height .35s ease,opacity .3s ease,margin .3s;
+}
+.story.open .body{max-height:600px;opacity:1;margin-top:14px}
+.body p{font-size:18px;line-height:1.65;color:#332f26}
+.body a{
+  display:inline-block;margin-top:14px;font-family:'Space Mono',monospace;
+  font-size:12px;letter-spacing:.08em;text-transform:uppercase;
+  color:var(--signal);text-decoration:none;border-bottom:1px solid var(--signal);
+  padding-bottom:1px;
+}
+.state{
+  text-align:center;padding:70px 20px;font-family:'Space Mono',monospace;
+  font-size:13px;color:var(--muted);letter-spacing:.05em;
+}
+@media (max-width:520px){
+  .story{grid-template-columns:28px 1fr;gap:12px}
+  .masthead,main{padding-left:18px;padding-right:18px}
+}
+@media (prefers-reduced-motion:reduce){
+  *{animation:none!important;transition:none!important}
+}
+</style>
+</head>
+<body>
+<header class="masthead">
+  <div class="kicker">
+    <span>The Wire — No. <span id="edition">001</span></span>
+    <span class="pulse"><span class="dot"></span> LIVE FEED</span>
+  </div>
+  <h1 class="title">The&nbsp;Wire</h1>
+  <p class="subtitle" id="dateline">Loading today's briefing…</p>
+</header>
+
+<main>
+  <ul class="feed" id="feed"></ul>
+  <div class="state" id="state">Fetching the latest…</div>
+</main>
+
+<script>
+// ─── CONFIG: paste your Supabase values here ───
+const SUPABASE_URL = "https://YOUR_PROJECT.supabase.co";
+const SUPABASE_KEY = "YOUR_PUBLISHABLE_KEY";
+// ───────────────────────────────────────────────
+
+const feed = document.getElementById('feed');
+const state = document.getElementById('state');
+
+document.getElementById('dateline').textContent =
+  new Date().toLocaleDateString('en-US',{weekday:'long',year:'numeric',month:'long',day:'numeric'});
+
+async function load(){
+  try{
+    const res = await fetch(
+      `${SUPABASE_URL}/rest/v1/articles?select=*&order=published_at.desc&limit=25`,
+      { headers:{ apikey:SUPABASE_KEY, Authorization:`Bearer ${SUPABASE_KEY}` } }
+    );
+    if(!res.ok) throw new Error(res.status);
+    const data = await res.json();
+    render(data);
+  }catch(e){
+    // Demo fallback so the page is never empty
+    render(DEMO, true);
+  }
+}
+
+function render(items, demo){
+  state.style.display = items.length ? 'none' : 'block';
+  if(!items.length){ state.textContent = 'No stories yet — your automation will fill this in.'; return; }
+  if(demo) state.style.display='none';
+
+  feed.innerHTML = items.map((a,i)=>`
+    <li class="story" data-i="${i}">
+      <div class="num">${String(i+1).padStart(2,'0')}</div>
+      <div class="story-main">
+        <div class="story-meta">
+          <span class="src">${esc(a.source||'Wire')}</span>
+          <span>${timeAgo(a.published_at)}</span>
+        </div>
+        <div class="heading">
+          <span>${esc(a.title)}</span>
+          <span class="chev">+</span>
+        </div>
+        <div class="body">
+          <p>${esc(a.summary||a.full_content||'')}</p>
+          ${a.url?`<a href="${esc(a.url)}" target="_blank" rel="noopener">Read full story →</a>`:''}
+        </div>
+      </div>
+    </li>`).join('');
+
+  feed.querySelectorAll('.story').forEach(el=>{
+    el.addEventListener('click',e=>{
+      if(e.target.tagName==='A') return;
+      el.classList.toggle('open');
+    });
+  });
+}
+
+function esc(s){return (s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+function timeAgo(d){
+  if(!d) return 'just now';
+  const h=Math.floor((Date.now()-new Date(d))/36e5);
+  if(h<1) return 'just now'; if(h<24) return h+'h ago';
+  return Math.floor(h/24)+'d ago';
+}
+
+const DEMO=[
+  {source:'TechCrunch',title:'OpenAI ships a smaller model that runs entirely on-device',published_at:new Date(Date.now()-3*36e5),summary:'The new lightweight model targets phones and laptops, running without a network connection. Early benchmarks suggest it matches last year\u2019s flagship on common tasks while using a fraction of the memory.',url:'#'},
+  {source:'The Verge',title:'EU finalizes rules forcing AI labels on synthetic media',published_at:new Date(Date.now()-7*36e5),summary:'Platforms will be required to tag AI-generated images and video by default. Enforcement begins next year with fines tied to global revenue.',url:'#'},
+  {source:'Ars Technica',title:'Researchers cut transformer training cost by 40 percent',published_at:new Date(Date.now()-11*36e5),summary:'A new optimizer schedule reduces the compute needed to reach a target loss. The team open-sourced the implementation alongside the paper.',url:'#'},
+];
+
+load();
+</script>
+</body>
+</html>
