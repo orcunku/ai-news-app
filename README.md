@@ -1,4 +1,5 @@
 # AI Tech News Aggregator
+[Visit Live Site](https://bespoke-pika-79d19a.netlify.app/)
 
 An automated pipeline that gathers the latest technology and AI news from multiple sources every day, uses AI to summarize each story into a clean headline and short summary, and serves them to a live web page where each headline expands into its full summary on click.
 
